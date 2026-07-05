@@ -1,0 +1,21 @@
+# Kernel build artifacts
+kernel/*.o
+kernel/*.ko
+kernel/*.mod.c
+kernel/*.mod
+kernel/modules.order
+kernel/Module.symvers
+kernel/.*.cmd
+kernel/.tmp_versions/
+kernel/*.a
+
+# Userspace binaries
+userspace/sensor_collector
+userspace/sensor_ctl
+
+# Logs and sockets
+*.log
+*.sock
+
+# VSCode configuration
+.vscode/
