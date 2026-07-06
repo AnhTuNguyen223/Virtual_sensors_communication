@@ -1,3 +1,18 @@
+### Luồng giao tiếp giữa userspace và Kernel 
+## Luồng điều khiển cấu hình ví dụ ./sensor_ctl set-rate 0 10
+- Khi gõ lệnh này -> Lệnh sẽ được truyền qua Unix Domain Socket tới luồng IPC của daemon (sensor_collector).
+- Daemon biên dịch lệnh và gọi hàm ioctl(fd, SENSOR_SET_RATE, &val)
+- Hệ điều hành dựa vào file descriptor (fd) cua /dev/sensor0 để  điều hướng lời gọi ioctl đến kernel module
+- Hàm sensor_ioctl() trong driver tiếp nhận và xử lý
+## Luồng lấy dữ liệu
+- Luồng này chạy liên tục khi các Reader của Daemon kéo dữ liệu môi trường để ghi ra file log
+- System call: Luồng reader_thread ở userspace gọi hàm read(fd,&sample, sizeof(sample))
+- Timer: Các ngắt mô phỏng timer tự động sinh ra dữ liệu nhiệt độ/ độ ẩm định kì vào bộ đệm kernel
+- Kernel module: Hàm sensor_thread() của driver thức dậy. Nó lấy 1 mẫu dữ liệu từ bộ đệm của kernel 
+- Copy_to_user: Vì userspace và kernel space dùng 2 vùng RAM vật lý hoàn toàn cách ly, Kernel bắt buộc phải dùng hàm copy_to_user() để sao chép an toàn gói dữ liệu struct sensor_sample lên biến &sample của Daemon.
+- Ring Buffer (userspace): Daemon nhận được dữ liệu, lập tức đẩy vào cấu trúc Ring Buffer nội bộ để  luồng writer lấy ra ghi vào file .log.
+
+
 ## 1. Build & Run — Hướng dẫn từng bước
 
 Dự án gồm hai phần: **Kernel Module** và **Userspace**.
@@ -144,3 +159,4 @@ Vì vậy, hệ thống thực hiện theo trình tự:
 - Việc cần cải thiện 2: Cần tổ chức và làm sạch mã nguồn (clean code) hơn để tăng khả năng bảo trì và mở rộng trong tương lai.
 
 - Việc cần cải thiện 3: Cần bổ sung thêm các trường hợp kiểm thử đa luồng nhằm đánh giá đầy đủ hơn về tính đúng đắn và khả năng đồng bộ của hệ thống.
+
