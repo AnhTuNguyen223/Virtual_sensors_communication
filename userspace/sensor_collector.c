@@ -14,6 +14,7 @@
 #include <time.h>
 #include <sys/select.h>
 #include <sys/types.h>
+#include <ctype.h>
 #define RING_BUF_SIZE 32
 
 #define MAX_LOG_SIZE (1024 * 1024) // 1MB
@@ -279,6 +280,7 @@ void *ipc_listener_thread(void *arg){
             else {
                 snprintf(response, sizeof(response), "ERR: unknown command\n");
             }
+
             write(client_fd, response, strlen(response));     
         }
         
@@ -429,14 +431,6 @@ int main(int argc, char *argv[]) {
 
 // cau hinh runtime
 void parse_arguments(int argc, char *argv[], uint32_t *base_interval, uint32_t spec_intervals[3]) {
-    // default value
-    strncpy(config.device_path, "/dev/sensor0", sizeof(config.device_path));
-    strncpy(config.log_file, "/var/log/sensor_collector.log", sizeof(config.log_file));
-    strncpy(config.socket_path, "/run/sensor_collector.sock", sizeof(config.socket_path));
-    config.verbose = 0;
-    *base_interval = 1;
-    spec_intervals[0] = spec_intervals[1] = spec_intervals[2] = 0; 
-
     // duyet qua tham so dong lenh
     for (int i =1 ; i< argc; i++){
         char *arg = argv[i];
@@ -484,10 +478,54 @@ void setup_signals(void){
     sigaction(SIGUSR2, &sa, NULL);
 }
 
+// hoc doc file chua config o dau file de su dung cho dong bo server va client, tranh viec thay doi trong runtime
+void load_config_file(const char *filename) {
+    FILE *file = fopen(filename, "r");
+    if (!file) {
+        // Không bắt buộc phải có file conf, nếu không có thì báo log rồi dùng mặc định
+        printf("[CONFIG] Khong tim thay %s, dung cau hinh mac dinh.\n", filename);
+        return;
+    }
+
+    char line[256];
+    while (fgets(line, sizeof(line), file)) {
+        // Bỏ qua dòng trống và dòng comment (bắt đầu bằng dấu #)
+        if (line[0] == '#' || line[0] == '\n' || line[0] == '\r') continue;
+
+        char key[64] = {0};
+        char value[128] = {0};
+
+        // Phân tách chuỗi theo định dạng KEY=VALUE
+        if (sscanf(line, "%63[^=]=%127[^\r\n]", key, value) == 2) {
+            if (strcmp(key, "DEVICE_PATH") == 0) {
+                strncpy(config.device_path, value, sizeof(config.device_path) - 1);
+            } 
+            else if (strcmp(key, "LOG_FILE") == 0) {
+                strncpy(config.log_file, value, sizeof(config.log_file) - 1);
+            } 
+            else if (strcmp(key, "SOCKET_PATH") == 0) {
+                strncpy(config.socket_path, value, sizeof(config.socket_path) - 1);
+            } 
+            
+        }
+    }
+    
+    printf("[CONFIG] Da tai cau hinh tu file: %s\n", filename);
+    fclose(file);
+}
 void setup_config(int argc, char *argv[]){
     // cau hinh runtime
     uint32_t base_interval = 1;
-    uint32_t spec_intervals[3];
+    uint32_t spec_intervals[3] = {0, 0, 0};
+    // 1. Gán giá trị mặc định (Hardcode)
+    strncpy(config.device_path, "/dev/sensor0", sizeof(config.device_path));
+    strncpy(config.log_file, "/var/log/sensor_collector.log", sizeof(config.log_file));
+    strncpy(config.socket_path, "/run/sensor_collector.sock", sizeof(config.socket_path));
+    config.verbose = 0;
+
+    // 2. Đọc cấu hình từ File (Nó sẽ ghi đè lên các giá trị mặc định ở trên nếu có)
+    // Giả sử file conf để ở thư mục hiện tại để test
+    load_config_file("./system_config.conf");
     parse_arguments(argc, argv, &base_interval, spec_intervals);
     init_shared_data(base_interval);
 
@@ -497,8 +535,15 @@ void setup_config(int argc, char *argv[]){
             shared.interval[i] = spec_intervals[i];
         }
     }
-    VLOG("[MAIN] Khoi dong voi: Device=%s, Log=%s, Socket=%s\n", 
-         config.device_path, config.log_file, config.socket_path);
+    // In ra cấu hình cuối cùng để kiểm chứng
+    printf("==========================================\n");
+    printf("[MAIN] CAU HINH CHAY THUC TE:\n");
+    printf("       - Device: %s\n", config.device_path);
+    printf("       - Log:    %s\n", config.log_file);
+    printf("       - Socket: %s\n", config.socket_path);
+    printf("       - Rate:   %d Hz\n", base_interval);
+    printf("==========================================\n");
+        
 
 }
 int setup_device_and_kernel(void) {
@@ -511,8 +556,12 @@ int setup_device_and_kernel(void) {
     for (int i = 0; i < SENSOR_COUNT; i++) {
         int hz = shared.interval[i];
         if (hz < 1) hz = 1;
-        ioctl(shared.fd, SENSOR_SELECT, &i);
-        ioctl(shared.fd, SENSOR_SET_RATE, &hz);
+        if (ioctl(shared.fd, SENSOR_SELECT, &i) < 0) {
+            fprintf(stderr, "[LOI] Khong the SELECT sensor %d. (Kernel co the dang ban)\n", i);
+        }
+        if (ioctl(shared.fd, SENSOR_SET_RATE, &hz) < 0) {
+            fprintf(stderr, "[LOI] Khong the SET_RATE cho sensor %d. (Gia tri cu van bi giu lai)\n", i);
+        }
     }
     return 0;
 }

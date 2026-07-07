@@ -4,9 +4,40 @@
 #include <sys/un.h>
 #include <unistd.h>
 #include <string.h>
-#define SOCKET_PATH "/run/sensor_collector.sock"
+#include <ctype.h>
+
 #define BUFFER_SIZE 2048
 
+char SOCKET_PATH[256] = "/run/sensor_collector.sock";
+
+void load_config_file(const char *filename) {
+    FILE *file = fopen(filename, "r");
+    if (!file) {
+        // Không bắt buộc phải có file conf, nếu không có thì báo log rồi dùng mặc định
+        printf("[CONFIG] Khong tim thay %s, dung cau hinh mac dinh.\n", filename);
+        return;
+    }
+
+    char line[256];
+    while (fgets(line, sizeof(line), file)) {
+        // Bỏ qua dòng trống và dòng comment (bắt đầu bằng dấu #)
+        if (line[0] == '#' || line[0] == '\n' || line[0] == '\r') continue;
+
+        char key[64] = {0};
+        char value[128] = {0};
+
+        // Phân tách chuỗi theo định dạng KEY=VALUE
+        if (sscanf(line, "%63[^=]=%127[^\r\n]", key, value) == 2) {
+            if (strcmp(key, "SOCKET_PATH") == 0) {
+                strncpy(SOCKET_PATH, value, sizeof(SOCKET_PATH) - 1);
+            } 
+            
+        }
+    }
+    
+    printf("[CONFIG] Da tai cau hinh tu file: %s\n", filename);
+    fclose(file);
+}
 int send_command(const char *cmd, char *response){
     int sockfd = socket(AF_UNIX, SOCK_STREAM, 0);
     if(sockfd <0){
@@ -30,6 +61,9 @@ int send_command(const char *cmd, char *response){
     return 0;
 }
 int main(int argc, char *argv[]) {
+
+    load_config_file("./system_config.conf");
+    //printf("SOCKET PATH %s",SOCKET_PATH);
     if (argc < 2){
     fprintf(stderr, "Cac lenh ho tro:\n");
     fprintf(stderr, "  stats all                - Lay thong tin tat ca sensor\n");
